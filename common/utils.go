@@ -524,10 +524,27 @@ func CalculatePadding(s string) int {
 	return max(0, (totalWidth-textWidth)/2)
 }
 
+// ssidUnsafe matches what a network's name may not carry into the display. Two
+// separate reasons, in one pass because the replacement is the same:
+//
+// The emoji and symbol classes, which the tables were never laid out for --
+// covers most common sets (Emoticons, Misc Symbols, Transport, etc.).
+//
+// The control characters, \p{Cc}, which a terminal acts on instead of printing.
+// ESC is the one that matters: a name is whatever the air says it is, and it is
+// rendered through a lipgloss Width in the EAP form and the MAC dialog, which
+// means through a parser that reads escape sequences back out of it. The class
+// covers both ways of opening a sequence, the 7-bit ESC and the 8-bit C1 CSI at
+// U+009B, and DEL along with them.
+//
+// Compiled once rather than per call, because every network in every scan goes
+// through here.
+var ssidUnsafe = regexp.MustCompile(`[\p{So}\p{Sk}\p{Cs}\p{Cc}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{1F300}-\x{1F6FF}]+`)
+
+// SanitizeSSID replaces each run of characters a network has no business
+// naming itself with replacement.
 func SanitizeSSID(s, replacement string) string {
-	// Unicode regex range for emojis — covers most common sets (Emoticons, Misc Symbols, Transport, etc.)
-	re := regexp.MustCompile(`[\p{So}\p{Sk}\p{Cs}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{1F300}-\x{1F6FF}]+`)
-	return re.ReplaceAllString(s, replacement)
+	return ssidUnsafe.ReplaceAllString(s, replacement)
 }
 
 // SortDevicesBySignal puts the scan results in display order, and is the only
