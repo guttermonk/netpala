@@ -4,12 +4,12 @@ go 1.26.0
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/charmbracelet/bubbles v1.0.0
-	github.com/charmbracelet/bubbletea v1.3.10
-	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/charmbracelet/bubbles v1.0.1
+	github.com/charmbracelet/bubbletea v1.3.11
+	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/google/uuid v1.6.0
 	github.com/mritd/bubbles v0.0.0-20210825105013-cb7a572fb831
-	github.com/rmhubbert/bubbletea-overlay v0.6.11
+	github.com/rmhubbert/bubbletea-overlay v0.6.12
 	go.dalton.dog/bubbleup v1.4.0
 	golang.org/x/term v0.48.0
 )
@@ -24,7 +24,7 @@ require (
 require (
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
-	github.com/charmbracelet/x/ansi v0.11.10 // indirect
+	github.com/charmbracelet/x/ansi v0.12.0 // indirect
 	github.com/charmbracelet/x/cellbuf v0.0.16-0.20260602025815-df92a5806f7e // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
