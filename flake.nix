@@ -30,7 +30,7 @@
                 baseName == "flake.lock");
           };
 
-          vendorHash = "sha256-1WKqb6j8X+6E7yVb/OL+8A3mXjhfVr1+FDyq6Fb7A+0=";
+          vendorHash = "sha256-vTu1R/kAHsLcIv1E1QZVUMnXjhPxtJg2JKgShaTOr4w=";
 
           meta = with pkgs.lib; {
             description = "A lightweight terminal-friendly NetworkManager wrapper written in Go";
