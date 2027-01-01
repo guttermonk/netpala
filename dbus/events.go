@@ -81,10 +81,20 @@ func signalRefresh(conn *dbus.Conn, s *dbus.Signal) []tea.Cmd {
 		return []tea.Cmd{devices, vpn}
 
 	case "org.freedesktop.NetworkManager.DeviceAdded",
-		"org.freedesktop.NetworkManager.DeviceRemoved",
-		"org.freedesktop.NetworkManager.Device.StateChanged":
+		"org.freedesktop.NetworkManager.DeviceRemoved":
 		// Device state changes definitely affect connectivity.
 		return []tea.Cmd{devices, known, vpn}
+
+	case "org.freedesktop.NetworkManager.Device.StateChanged":
+		// Same refreshes, plus the one thing the refreshes cannot recover: a
+		// device that has just failed, and why. See common.DeviceFailedMsg.
+		cmds := []tea.Cmd{devices, known, vpn}
+		if reason, ok := failureReason(s); ok {
+			cmds = append(cmds, func() tea.Msg {
+				return common.DeviceFailedMsg{DevicePath: s.Path, Reason: reason}
+			})
+		}
+		return cmds
 
 	case "org.freedesktop.NetworkManager.Settings.NewConnection",
 		"org.freedesktop.NetworkManager.Settings.ConnectionRemoved":
@@ -97,6 +107,32 @@ func signalRefresh(conn *dbus.Conn, s *dbus.Signal) []tea.Cmd {
 		return []tea.Cmd{func() tea.Msg { return common.ScannedNetworksUpdateMsg(nil) }}
 	}
 	return nil
+}
+
+// nmDeviceStateFailed is NM_DEVICE_STATE_FAILED, compared against the raw value
+// from the signal rather than the collapsed one in common: the mapping is
+// many-to-one, and this needs the one state that means "this activation is
+// over and it did not work".
+const nmDeviceStateFailed = uint32(120)
+
+// failureReason is the reason out of a StateChanged body, when the state being
+// changed to is FAILED, and whether this signal was one of those.
+//
+// The body is (new_state, old_state, reason). Only the transition into FAILED
+// is reported: every connect walks through half a dozen states, most of which
+// carry a reason that means nothing on its own, and announcing those would bury
+// the one that matters. The old state is read past rather than used -- reaching
+// FAILED is worth saying regardless of where from.
+func failureReason(s *dbus.Signal) (uint32, bool) {
+	if len(s.Body) < 3 {
+		return 0, false
+	}
+	newState, ok := s.Body[0].(uint32)
+	if !ok || newState != nmDeviceStateFailed {
+		return 0, false
+	}
+	reason, ok := s.Body[2].(uint32)
+	return reason, ok
 }
 
 // scanningFlag is the Scanning property out of a PropertiesChanged body, and

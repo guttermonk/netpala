@@ -605,6 +605,22 @@ func (m NetpalaData) wifiDevicePath() godbus.ObjectPath {
 	return godbus.ObjectPath("/")
 }
 
+// deviceIface is the kernel name of a device netpala is showing, or "" when
+// the path belongs to something else.
+//
+// NetworkManager's signals carry an object path and nothing legible, and
+// netpala only shows wireless devices -- a signal about an ethernet port or a
+// p2p device reaches the same handler. An empty answer is how a message about a
+// device that is not on screen is told apart from one that is.
+func (m NetpalaData) deviceIface(path godbus.ObjectPath) string {
+	for _, d := range m.DeviceData {
+		if d.Path == path {
+			return d.Name
+		}
+	}
+	return ""
+}
+
 // openSecretEdit puts the password popup in front of a saved profile.
 func (m *NetpalaData) openSecretEdit(target common.KnownNetwork) {
 	m.EditTarget = target
@@ -1258,6 +1274,18 @@ func (m NetpalaData) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
+		// Reset the wireless device
+		//
+		// Device pane only. It acts on hardware rather than on a row, and a
+		// key that silently did something to the adapter while the cursor was
+		// on a saved profile would be worse than one that is not there.
+		if m.Config.KeyBindings.ResetDevice.Matches(keyStr) {
+			if m.selectedBox == common.PaneDevice && len(m.DeviceData) > 0 {
+				dev := m.DeviceData[0]
+				return m, dbus.ResetDeviceCmd(m.Conn, dev.Path, dev.Name, dev.State)
+			}
+		}
+
 		// Remove/Delete action
 		if m.Config.KeyBindings.Remove.Matches(keyStr) {
 			if m.selectedBox == common.PaneKnown && len(m.KnownNetworks) > 0 {
@@ -1634,6 +1662,27 @@ func (m NetpalaData) applyDataMsg(msg tea.Msg) (NetpalaData, tea.Cmd, bool) {
 	case common.PerformScanRefreshMsg:
 		// The debounce timer fired, now perform the scan.
 		return m, dbus.GetScanResults(m.Conn), true
+
+	case common.DeviceFailedMsg:
+		// Named from the list rather than read back off the bus: the device is
+		// already in DeviceData, and a second round trip to fetch a string
+		// netpala is holding would also race the radio being switched off.
+		//
+		// A device that is not in the list is not reported at all. Every device
+		// on the machine emits StateChanged, and this one runs a p2p device and
+		// an ethernet port alongside the radio; alerting about a failure on
+		// hardware netpala does not show would be noise the user cannot act on.
+		iface := m.deviceIface(msg.DevicePath)
+		if iface == "" {
+			return m, nil, true
+		}
+		return m, m.Alert.NewAlertCmd(bubbleup.WarnKey,
+			common.DeviceFailedText(iface, msg.Reason)), true
+
+	case common.DeviceResetMsg:
+		// Not an ErrMsg and not silent: the reset worked, and a reset that
+		// worked is indistinguishable from a keypress that did nothing.
+		return m, m.Alert.NewAlertCmd(bubbleup.InfoKey, dbus.ResetText(msg)), true
 
 	case common.MacRevertedMsg:
 		// Not an ErrMsg: nothing the user did was wrong, and the situation has

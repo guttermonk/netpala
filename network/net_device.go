@@ -21,6 +21,10 @@ const (
 	DevIfaceProp  = DevIF + ".Interface"
 	WifiIF        = "org.freedesktop.NetworkManager.Device.Wireless"
 	AccessPointIF = "org.freedesktop.NetworkManager.AccessPoint"
+	// ActiveConnProp is the saved profile behind an active connection. The two
+	// are separate objects: an activation comes and goes, the profile it was
+	// started from stays, and only the latter can be activated again.
+	ActiveConnProp = "org.freedesktop.NetworkManager.Connection.Active.Connection"
 )
 
 // NMDeviceTypeWifi is NM_DEVICE_TYPE_WIFI.

@@ -355,16 +355,8 @@ func ToggleVpnCmd(conn *dbus.Conn, vpnPath dbus.ObjectPath, activePath dbus.Obje
 // ToggleWifiCmd sets the master Wi-Fi radio state.
 func ToggleWifiCmd(conn *dbus.Conn, enable bool) tea.Cmd {
 	return func() tea.Msg {
-		nm := conn.Object(network.NMDest, dbus.ObjectPath(network.NMPath))
-		call := nm.Call(
-			"org.freedesktop.DBus.Properties.Set",
-			0,
-			network.NMDest,
-			"WirelessEnabled",
-			dbus.MakeVariant(enable),
-		)
-		if call.Err != nil {
-			return common.ErrMsg{Err: fmt.Errorf("failed to set WirelessEnabled property: %w", call.Err)}
+		if err := setWirelessEnabled(conn, enable); err != nil {
+			return common.ErrMsg{Err: err}
 		}
 		// Success handled by signal listener
 		return nil

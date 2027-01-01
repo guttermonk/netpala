@@ -81,6 +81,14 @@ help = "Help"
 keys = ["i"]
 help = "Import"
 
+# Actions - Put the wireless device back into a state it can connect from.
+# Device pane only: it acts on hardware rather than on the row under the
+# cursor. An unavailable device gets its radio cycled; anything else has its
+# activation dropped, its autoconnect put back and a fresh scan requested.
+[keybindings.reset_device]
+keys = ["r"]
+help = "Reset"
+
 # Application - Quit the application
 [keybindings.quit]
 keys = ["q", "ctrl+c", "ctrl+q", "ctrl+w"]

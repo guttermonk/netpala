@@ -52,6 +52,19 @@ type ScanningStateMsg struct {
 	DevicePath dbus.ObjectPath
 	Scanning   bool
 }
+
+// DeviceFailedMsg reports a device that has just entered NM_DEVICE_STATE_FAILED,
+// with the reason NetworkManager gave for it.
+//
+// The reason only exists on the signal. Reading State back off the bus gives
+// "failed" and nothing else, so a failure that is not reported the moment it is
+// announced cannot be explained afterwards -- which is why this carries the
+// reason rather than being inferred from a DeviceUpdateMsg.
+type DeviceFailedMsg struct {
+	DevicePath dbus.ObjectPath
+	Reason     uint32
+}
+
 type KnownNetworksUpdateMsg []KnownNetwork
 type ScannedNetworksUpdateMsg []ScannedNetwork
 type ErrMsg struct{ Err error }
@@ -143,6 +156,21 @@ type MacRevertedMsg struct {
 	Attempted string // the mode that was asked for
 	PrevMode  string // the mode restored in its place
 	Restored  bool   // whether reconnecting on the old mode worked
+}
+
+// DeviceResetMsg reports that a device reset has finished, and which of the
+// two routes it took. Action is one of the dbus.Reset* values.
+//
+// Carried rather than inferred because neither route leaves a trace: a device
+// that has been kicked back to disconnected and one that was never touched look
+// identical in the pane a second later.
+type DeviceResetMsg struct {
+	Iface  string
+	Action int
+	// Reconnecting reports that something is bringing a connection back.
+	// False means the device is usable and scanning but idle, which the user
+	// has to be told: nothing is going to come up by itself.
+	Reconnecting bool
 }
 
 type Device struct {

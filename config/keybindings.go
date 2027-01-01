@@ -34,6 +34,7 @@ type KeyBindings struct {
 	SetMac            KeyBinding `toml:"set_mac"`
 	Edit              KeyBinding `toml:"edit"`
 	ImportVpn         KeyBinding `toml:"import_vpn"`
+	ResetDevice       KeyBinding `toml:"reset_device"`
 	Help              KeyBinding `toml:"help"`
 
 	// Application
@@ -227,6 +228,10 @@ func DefaultKeyBindings() KeyBindings {
 		ImportVpn: KeyBinding{
 			Keys: []string{"i"},
 			Help: "Import",
+		},
+		ResetDevice: KeyBinding{
+			Keys: []string{"r"},
+			Help: "Reset",
 		},
 		Help: KeyBinding{
 			// "?" rather than "h", which is already Toggle Hidden. It is also
@@ -481,6 +486,9 @@ func mergeWithDefaults(cfg Config) Config {
 	if len(cfg.KeyBindings.ImportVpn.Keys) == 0 {
 		cfg.KeyBindings.ImportVpn = defaults.ImportVpn
 	}
+	if len(cfg.KeyBindings.ResetDevice.Keys) == 0 {
+		cfg.KeyBindings.ResetDevice = defaults.ResetDevice
+	}
 	if len(cfg.KeyBindings.Help.Keys) == 0 {
 		cfg.KeyBindings.Help = defaults.Help
 	}
@@ -530,6 +538,9 @@ func mergeWithDefaults(cfg Config) Config {
 	}
 	if cfg.KeyBindings.ImportVpn.Help == "" {
 		cfg.KeyBindings.ImportVpn.Help = defaults.ImportVpn.Help
+	}
+	if cfg.KeyBindings.ResetDevice.Help == "" {
+		cfg.KeyBindings.ResetDevice.Help = defaults.ResetDevice.Help
 	}
 	if cfg.KeyBindings.Help.Help == "" {
 		cfg.KeyBindings.Help.Help = defaults.Help.Help
@@ -662,6 +673,7 @@ type AppKeyMap struct {
 	SetMac            key.Binding
 	Edit              key.Binding
 	ImportVpn         key.Binding
+	ResetDevice       key.Binding
 	Help              key.Binding
 	Quit              key.Binding
 	Cancel            key.Binding
@@ -683,6 +695,7 @@ func NewAppKeyMap(cfg *Config) AppKeyMap {
 		SetMac:            cfg.KeyBindings.SetMac.ToKeyBinding(),
 		Edit:              cfg.KeyBindings.Edit.ToKeyBinding(),
 		ImportVpn:         cfg.KeyBindings.ImportVpn.ToKeyBinding(),
+		ResetDevice:       cfg.KeyBindings.ResetDevice.ToKeyBinding(),
 		Help:              cfg.KeyBindings.Help.ToKeyBinding(),
 		Quit:              cfg.KeyBindings.Quit.ToKeyBinding(),
 		Cancel:            cfg.KeyBindings.Cancel.ToKeyBinding(),
@@ -737,9 +750,14 @@ func (k AppKeyMap) PaneActions(pane int) []key.Binding {
 		}
 	case common.PaneVPN:
 		return []key.Binding{k.Remove, k.ToggleAutoConnect, k.SetDns}
-	case common.PaneScanned, common.PaneSecurity, common.PaneDevice:
+	case common.PaneDevice:
+		// Reset is the only one. It is listed here rather than in the status
+		// bar because it is the key you go looking for when something is
+		// already wrong, and the help popup is where looking ends up.
+		return []key.Binding{k.ResetDevice}
+	case common.PaneScanned, common.PaneSecurity:
 		// Nothing beyond select. A scan result is connected to, a unit is
-		// toggled, a device is switched on or off.
+		// toggled.
 		return nil
 	}
 	return nil

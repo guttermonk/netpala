@@ -264,6 +264,76 @@ windowrule = float 1, match:title com.omarchy.netpala
 - a : Toggle auto-connect
 - d : Switch the tunnel's DNS provider
 
+### Device
+
+- Space / Enter : Switch the radio on or off
+- r : Reset the device
+
+#### Why a connection failed
+
+A failed activation used to leave `failed` in the State column and nothing
+else. That one word covers a wrong password, an access point that has gone
+away, a DHCP server that never answered and a supplicant that hung — four
+situations calling for four different responses, and telling them apart meant
+`journalctl -u NetworkManager`.
+
+NetworkManager carries the reason on the signal that announces the failure, so
+netpala now reads it out and shows it:
+
+```
+   wlp192s0: connection failed - supplicant timed out associating
+```
+
+One of these is worth spelling out. `no secrets - nothing answered the password
+request` does **not** mean the saved password is wrong. After an association
+timeout NetworkManager asks for a *new* secret, which deliberately bypasses the
+stored one and needs a registered secret agent to answer — and netpala does not
+register one yet. A profile holding a perfectly good key reports this, so the
+message names the mechanism rather than blaming the key.
+
+#### Resetting the device
+
+`r` puts a wireless device back into a state it can connect from. It is the
+deliberate version of what people do by hand when a radio will not come back:
+toggling it off and on, or clicking through `nmtui` until something moves.
+
+Both of those work by accident when they work at all. A radio toggle re-runs
+the same autoconnect decision and lands on the same access point, which is why
+an adapter stuck against one bad AP stays stuck however many times you toggle
+it. So `r` picks its route from how far down the device actually is:
+
+- **unavailable** — the radio is off, rfkilled, or the driver has gone away.
+  There is no activation to drop and nothing to scan with, so the radio is
+  cycled off and back on. A device coming back from nothing is not an explicit
+  disconnect, so NetworkManager runs autoconnect for it unprompted.
+- **anything else** — the activation is dropped, the device's autoconnect is
+  put back, a fresh scan is requested, and the profile is brought back up.
+
+Those last two steps are both load-bearing, and the reason why is worth writing
+down because the obvious assumption is wrong.
+
+`Disconnect` does not only disconnect: NetworkManager reads it as *and stop
+bringing things up on this device by yourself*, and clears the device's
+`Autoconnect` property to make it stick. Left alone, the radio would sit there
+for the rest of the session never reconnecting on its own — the key meant to
+fix the connection would be the thing that broke it.
+
+But putting that property back is **not** what gets the connection back.
+Measured against NetworkManager 1.56: after a `Disconnect` and a restore, the
+device sits in `DISCONNECTED` with `Autoconnect` true and stays there
+indefinitely. The property is a permission, not a trigger, and the explicit
+disconnect also leaves the profile blocked for autoconnect on its own account.
+So netpala asks explicitly, reactivating the profile the device was on — the
+live one if there is one, otherwise the most recently used profile available on
+that device, skipping any the user has switched autoconnect off for.
+
+If there is no saved network to go back to, the alert says so rather than
+leaving you waiting for a reconnect that is not coming.
+
+`r` only works on the Device pane. It acts on hardware rather than on the row
+under the cursor, and a key that quietly kicked the adapter while the cursor
+was on a saved profile would be worse than one that is not there.
+
 ---
 
 ### The status bar and the help popup
@@ -1066,6 +1136,10 @@ help = "Edit"
 [keybindings.import_vpn]
 keys = ["i"]
 help = "Import"
+
+[keybindings.reset_device]
+keys = ["r"]
+help = "Reset"
 
 [keybindings.help]
 keys = ["?"]
