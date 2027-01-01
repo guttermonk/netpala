@@ -55,6 +55,15 @@ type NetpalaData struct {
 	Overlay      overlay.Model
 	Form         models.WpaEapForm
 	Confirmation models.Confirmation
+	// Agent answers NetworkManager's requests for secrets. A pointer, and
+	// shared with the copy the runtime holds: it is registered before the
+	// program exists and learns how to reach the TUI afterwards.
+	//
+	// Nil when registration failed, which netpala survives -- it did not have
+	// one at all until recently. Every method on it tolerates a nil receiver so
+	// that the call sites do not each have to check.
+	Agent *dbus.SecretAgent
+
 	PasswordForm models.PasswordInput
 	DnsForm      models.DnsSelect
 	MacForm      models.MacSelect
@@ -711,11 +720,21 @@ func NetpalaModel() NetpalaData {
 	// reload, and the picker needs it every time it opens.
 	nmMacDefault := network.WifiMACDefault()
 
+	// Registered here rather than in Init so that it is listening before the
+	// first refresh can provoke an activation. A failure is not fatal and does
+	// not overwrite an earlier one: losing the agent costs the recovery path
+	// for a failed association, not the program.
+	agent, agentErr := dbus.NewSecretAgent(Conn)
+	if agentErr != nil && err == nil {
+		err = agentErr
+	}
+
 	return NetpalaData{
 		Conn:        Conn,
 		Err:         err,
 		DBusSignals: sigChan,
 		Alert:       *alert,
+		Agent:       agent,
 
 		DeviceData:      []common.Device{},
 		VpnData:         []common.VpnConnection{},
@@ -922,12 +941,30 @@ func (m NetpalaData) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Handle the password popup state
 		switch msg := msg.(type) {
 		case common.ExitFormMsg:
+			// A prompt NetworkManager is waiting on has to be answered even
+			// when the answer is "no". Escaping out of it without telling the
+			// agent would leave the GetSecrets call open until it times out,
+			// and the activation hanging behind it.
+			if id := m.PasswordForm.RequestID; id != "" {
+				m.Agent.Cancel(id)
+			}
 			// The password popup, so that is what is reset: it carries the
 			// profile being edited, and one left behind would put the next
 			// connect prompt in edit mode.
 			m.EditTarget = common.KnownNetwork{}
 			m.PopupState = -1
 			m.PasswordForm = models.ModelPasswordInput(m.Colors)
+			return m, nil
+
+		case common.SubmitAgentSecretMsg:
+			// Handed straight to the agent rather than written anywhere: the
+			// activation this belongs to is already in flight inside
+			// NetworkManager, and answering the call is what lets it carry on.
+			// NetworkManager saves the key into the profile itself if the
+			// connection comes up, so there is nothing here to store.
+			m.PopupState = -1
+			m.PasswordForm = models.ModelPasswordInput(m.Colors)
+			m.Agent.Answer(msg.ID, msg.Value)
 			return m, nil
 		case common.SubmitSecretEditMsg:
 			// The profile the popup was opened on, not the row under the
@@ -1489,11 +1526,26 @@ func (m NetpalaData) View() string {
 }
 
 func main() {
+	m := NetpalaModel()
+	p := tea.NewProgram(m, tea.WithAltScreen())
+
+	// The agent has to be able to reach the TUI, and Send is the only way in
+	// from a D-Bus goroutine. It cannot be handed over at construction because
+	// the model is built before the program that runs it, so it is handed over
+	// here, before anything is drawn.
+	//
+	// Unregistering on the way out matters more than it looks: NetworkManager
+	// keeps asking a registered agent, and one belonging to a process that has
+	// gone leaves every secret request waiting for a timeout.
+	m.Agent.SetPrompt(p.Send)
+	defer m.Agent.Unregister()
+
 	// Say why the window went away. Bubbletea turns a panic in a command
 	// goroutine into a cancelled program, so dropping this error meant netpala
 	// closed mid-session with nothing on the terminal to explain it.
-	if _, err := tea.NewProgram(NetpalaModel(), tea.WithAltScreen()).Run(); err != nil {
+	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "netpala exited:", err)
+		m.Agent.Unregister()
 		os.Exit(1)
 	}
 }
@@ -1562,6 +1614,38 @@ func (m NetpalaData) applyDataMsg(msg tea.Msg) (NetpalaData, tea.Cmd, bool) {
 		m.PopupState = 0
 		m.Overlay = updateOverlayModel(m, &m.Form)
 		return m, formCmd, true
+
+	case common.SecretRequestMsg:
+		// NetworkManager asking, rather than anything the user pressed, so this
+		// is dispatched here for the same reason EapProfileMsg is: when the
+		// question was asked there was no popup, and this is what opens one.
+		if m.PopupState != -1 {
+			// Something else is in front of the screen. Taking it away to ask
+			// about an activation the user may know nothing about is worse than
+			// declining, and declining is an answer -- the call is released
+			// rather than left to time out.
+			m.Agent.Cancel(msg.ID)
+			return m, nil, true
+		}
+		m.PasswordForm = models.ModelPasswordInput(m.Colors)
+		m.PasswordForm.RequestID = msg.ID
+		m.PasswordForm.SSID = msg.SSID
+		m.PasswordForm.Message = common.SecretRequestPrompt(msg.Retrying)
+		m.PasswordForm.Password.Focus()
+		m.PopupState = 2
+		m.Overlay = updateOverlayModel(m, &m.PasswordForm)
+		return m, nil, true
+
+	case common.SecretRequestTimedOutMsg:
+		// The agent stopped waiting. Leaving the popup up would invite an
+		// answer that has nowhere to go.
+		if m.PopupState != 2 || m.PasswordForm.RequestID != msg.ID {
+			return m, nil, true
+		}
+		m.PopupState = -1
+		m.PasswordForm = models.ModelPasswordInput(m.Colors)
+		return m, m.Alert.NewAlertCmd(bubbleup.WarnKey,
+			"Password request timed out and was declined."), true
 
 	case common.ScanningStateMsg:
 		// The flag, on the device that reported it, in place: reading the list

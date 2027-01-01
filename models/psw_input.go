@@ -23,6 +23,11 @@ type PasswordInput struct {
 	// the popup says, what an empty field means, and where the answer goes:
 	// joining needs a key, editing treats a blank as "leave it alone".
 	Target common.KnownNetwork
+	// RequestID is the secret agent's request this popup is answering, and
+	// empty for the other two uses. A third mode rather than a third popup
+	// because the question is identical -- one password for one network -- and
+	// only where the answer goes differs.
+	RequestID string
 	// showPassword unmasks the field, for when the only way to tell whether a
 	// long pre-shared key was typed correctly is to look at it.
 	showPassword bool
@@ -31,6 +36,9 @@ type PasswordInput struct {
 
 // editing reports whether this popup is changing a saved profile's key.
 func (m PasswordInput) editing() bool { return m.Target.Path != "" }
+
+// answering reports whether this popup is answering NetworkManager.
+func (m PasswordInput) answering() bool { return m.RequestID != "" }
 
 func ModelPasswordInput(colors config.Colors) PasswordInput {
 	Input := newTextInput(colors, "Enter Password...", 31, 64)
@@ -76,7 +84,13 @@ func (m PasswordInput) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmds = append(cmds, func() tea.Msg { return common.ExitFormMsg{} })
 				break
 			}
-			value, target := m.Password.Value(), m.Target
+			value, target, request := m.Password.Value(), m.Target, m.RequestID
+			if m.answering() {
+				cmds = append(cmds, func() tea.Msg {
+					return common.SubmitAgentSecretMsg{ID: request, Value: value}
+				})
+				break
+			}
 			if m.editing() {
 				cmds = append(cmds, func() tea.Msg {
 					return common.SubmitSecretEditMsg{Path: target.Path, Value: value}
@@ -119,9 +133,14 @@ func (m PasswordInput) View() string {
 
 	// "Save" rather than "Confirm" when the key is being changed: confirming
 	// is what you do to a password you have just been asked for, and this
-	// popup is answering a different question.
+	// popup is answering a different question. "Connect" when NetworkManager
+	// asked, because the activation it belongs to is already under way and
+	// pressing this is what lets it continue.
 	confirmLabel := "Confirm"
-	if m.editing() {
+	switch {
+	case m.answering():
+		confirmLabel = "Connect"
+	case m.editing():
 		confirmLabel = "Save"
 	}
 	confirmButton := inactiveBorderStyle.Render(confirmLabel)

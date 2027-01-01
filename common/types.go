@@ -77,6 +77,44 @@ type OptimisticAddMsg struct {
 	Security string
 }
 
+// SecretRequestMsg is NetworkManager asking netpala for a password, arriving
+// from the secret agent rather than from anything the user pressed.
+//
+// The request is a D-Bus call that netpala is still holding open, so every way
+// out of the popup it opens has to answer it -- submitted, cancelled or timed
+// out. A prompt that closed without answering would leave NetworkManager
+// waiting on a question nobody can see.
+type SecretRequestMsg struct {
+	// ID identifies the call to answer, and is what goes back to the agent.
+	ID string
+	// SSID names the network, so the prompt can say what it is asking for.
+	SSID string
+	// Setting is the NetworkManager setting the secret belongs to.
+	Setting string
+	// Retrying marks a request NetworkManager made because it rejected what it
+	// had. It does not mean the stored key is wrong -- an association that timed
+	// out produces the same request -- so the prompt says what happened rather
+	// than blaming the password.
+	//
+	// The field cannot be pre-filled with the saved key either way:
+	// NetworkManager strips secrets before handing a connection to an agent,
+	// and reading them back deadlocks. See dbus.SecretAgent.GetSecrets.
+	Retrying bool
+}
+
+// SecretRequestTimedOutMsg withdraws a prompt the agent has stopped waiting on.
+type SecretRequestTimedOutMsg struct {
+	ID string
+}
+
+// SubmitAgentSecretMsg is the password popup answering NetworkManager, as
+// opposed to joining a network or editing a profile. The same popup serves all
+// three and the answer goes somewhere different in each.
+type SubmitAgentSecretMsg struct {
+	ID    string
+	Value string
+}
+
 type ExitFormMsg struct{}
 type SubmitEapFormMsg struct {
 	Config map[string]string

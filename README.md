@@ -287,9 +287,10 @@ netpala now reads it out and shows it:
 One of these is worth spelling out. `no secrets - nothing answered the password
 request` does **not** mean the saved password is wrong. After an association
 timeout NetworkManager asks for a *new* secret, which deliberately bypasses the
-stored one and needs a registered secret agent to answer — and netpala does not
-register one yet. A profile holding a perfectly good key reports this, so the
-message names the mechanism rather than blaming the key.
+stored one and needs a registered secret agent to answer. A profile holding a
+perfectly good key reports this, so the message names the mechanism rather than
+blaming the key. See [the secret agent](#the-secret-agent) below, which is what
+stops that request dead-ending.
 
 #### Resetting the device
 
@@ -333,6 +334,79 @@ leaving you waiting for a reconnect that is not coming.
 `r` only works on the Device pane. It acts on hardware rather than on the row
 under the cursor, and a key that quietly kicked the adapter while the cursor
 was on a saved profile would be worse than one that is not there.
+
+---
+
+## The secret agent
+
+netpala registers itself with NetworkManager as a secret agent while it runs,
+and unregisters on the way out.
+
+This closes the hole that made a failed association unrecoverable from inside
+netpala. When NetworkManager decides it needs a password it does not have, it
+asks the registered agents. With none listening, the activation fails outright:
+
+```
+device (wlp192s0): no secrets: No agents were available for this request.
+device (wlp192s0): Activation: failed for connection 'nikolatesla2'
+```
+
+and the profile is left blocked for autoconnect. Toggling the radio does not
+clear that. The only way back used to be another program that *does* register
+an agent — `nmtui`, `nm-applet` — whose presence fixed it as a side effect of
+existing, which is exactly as reliable as it sounds.
+
+So a request that needs a person now puts a prompt on screen instead of
+dead-ending. What the agent does with a request depends on the flags:
+
+- **NetworkManager sent the secret along** — handed straight back, no prompt.
+  This case should be invisible.
+- **A password is needed and NetworkManager permits asking** — the password
+  popup opens, naming the network, and the answer goes back to the call
+  NetworkManager is still holding open.
+- **A password is needed and asking is not permitted** — declined. Declining is
+  an answer: NetworkManager moves on and fails the activation cleanly rather
+  than waiting out a timeout.
+
+Everything the agent cannot answer is declined the same way. It has one password
+field, so it answers requests for one password — a WPA pre-shared key or an EAP
+password. A WEP key, a VPN's secrets, a modem PIN, or a request naming several
+secrets at once are all refused rather than half-answered, since a partial reply
+just leaves NetworkManager asking again for the rest.
+
+### What the prompt does not do
+
+**It cannot pre-fill the saved key.** NetworkManager strips the secrets an agent
+is not entitled to before passing the connection on — a request for
+`802-11-wireless-security` arrives carrying `key-mgmt` and `psk-flags` and no
+`psk`. Reading it back off the profile instead is the obvious move and it
+*deadlocks*: `Settings.Connection.GetSecrets` is a call into NetworkManager,
+made from inside a call NetworkManager is waiting on, for the same secret. Both
+sides then wait for the other. So the prompt asks rather than offering a retry.
+
+**It does not claim your password is wrong.** On a retry the popup says:
+
+```
+NetworkManager refused the saved key.
+It may still be right - an association
+that times out looks the same.
+```
+
+which is the honest position, because NetworkManager cannot tell the two apart
+either. A Wi-Fi 7 access point whose 2.4 GHz link associates but never finishes
+the 4-way handshake produces exactly the same request as a mistyped key.
+
+### Things worth knowing
+
+An agent serves the whole session, not just netpala. While netpala is running it
+may be asked for a secret by an activation something else started, so a prompt
+can appear without you having pressed anything — that is the feature working,
+not a bug. If another agent is also registered, NetworkManager asks them in
+turn; having both is normal and supported.
+
+If registration fails, netpala says so once and carries on without it. It ran
+that way for its whole life until now; losing the agent costs the recovery path,
+not the program.
 
 ---
 

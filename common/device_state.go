@@ -135,6 +135,22 @@ func DeviceFailedText(iface string, reason uint32) string {
 	return fmt.Sprintf("%s: connection failed", iface)
 }
 
+// SecretRequestPrompt is what the password popup says when NetworkManager
+// asked for the key rather than the user reaching for it.
+//
+// The retry wording is the careful one. NetworkManager sets REQUEST_NEW after
+// an association *timeout* as readily as after a rejection, so the key in the
+// field is very often the right one -- the wireless link simply never finished
+// handshaking. Telling the user their password is wrong would send them off to
+// look up something that was never the problem, so it says what happened and
+// leaves the judgement to them. See [DeviceReasonNoSecrets].
+func SecretRequestPrompt(retrying bool) string {
+	if retrying {
+		return "NetworkManager refused the saved key.\nIt may still be right - an association\nthat times out looks the same."
+	}
+	return "NetworkManager is asking for this key."
+}
+
 // DeviceStateLabel is the word shown in the State column.
 //
 // "unavailable" and "failed" are kept distinct from "disconnected" on purpose:
